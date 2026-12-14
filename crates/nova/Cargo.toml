@@ -1,0 +1,10 @@
+[package]
+name = "nova"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Nova kernel"
+
+[dependencies]
+nova-abi = { workspace = true }
+font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }

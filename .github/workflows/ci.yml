@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-uefi
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --target x86_64-unknown-uefi -- -D warnings
+      - name: Build (release)
+        run: cargo build --release --target x86_64-unknown-uefi
+
+  boot-test:
+    runs-on: ubuntu-latest
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-uefi
+      - name: Install QEMU, OVMF, mtools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf mtools
+      - name: Build
+        run: cargo build --release --target x86_64-unknown-uefi
+      - name: Build ESP image
+        run: ./scripts/make-esp.sh esp.img
+      - name: Boot under QEMU/OVMF and check serial output
+        run: |
+          OVMF_CODE=$(ls /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE_4M.fd | head -1)
+          OVMF_VARS=$(echo "$OVMF_CODE" | sed 's/CODE/VARS/')
+          cp "${OVMF_VARS%.fd}_4M.fd" vars.fd 2>/dev/null || cp "$OVMF_VARS" vars.fd || cp /usr/share/OVMF/OVMF_VARS.fd vars.fd
+          set +e
+          timeout 90 qemu-system-x86_64 \
+            -machine q35 \
+            -m 512M \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=vars.fd \
+            -drive format=raw,file=esp.img \
+            -display none \
+            -serial file:serial.log \
+            -no-reboot
+          status=$?
+          set -e
+          cat serial.log
+          grep -q "NOVA_BOOT_OK" serial.log || {
+            echo "::error::kernel did not reach the boot-ok marker"
+            exit 1
+          }
+          echo "kernel booted successfully (qemu exit status: $status)"

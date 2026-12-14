@@ -1,0 +1,6 @@
+[package]
+name = "nova-abi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Boot-to-kernel ABI: structures shared by the boot loader and the kernel"
