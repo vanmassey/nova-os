@@ -16,7 +16,7 @@ pub mod sync;
 
 use core::fmt::Write;
 
-use nova_abi::BootInfo;
+use nova_abi::{BootInfo, PixelFormat};
 
 /// Marker printed over serial so automated boot tests can detect success.
 pub const BOOT_OK_MARKER: &str = "NOVA_BOOT_OK";
@@ -24,6 +24,15 @@ pub const BOOT_OK_MARKER: &str = "NOVA_BOOT_OK";
 pub fn kernel_main(boot_info: &BootInfo) -> ! {
     serial::init();
     serial::write_str("\nnova: kernel entered, boot services exited\n");
+
+    match boot_info.framebuffer {
+        Some(fb) if fb.format != PixelFormat::BltOnly => {
+            // SAFETY: the boot loader guarantees the framebuffer address is
+            // valid, in bounds, and identity-mapped for the kernel's lifetime.
+            unsafe { framebuffer::init_console(fb) };
+        }
+        _ => serial::write_str("nova: no direct framebuffer (Blt-only)\n"),
+    }
 
     framebuffer::with_console(|console| {
         console.set_colors(0x7EE787, 0x101418);
